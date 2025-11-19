@@ -1,0 +1,280 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Registration + UPI (₹2999)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;padding:20px;background:#f7f7f7}
+    .form-card{max-width:720px;margin:0 auto;background:#fff;padding:20px;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+    label{display:block;margin:12px 0 6px;font-weight:600}
+    input, select, textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box}
+    .row{display:flex;gap:12px}
+    .row > *{flex:1}
+    .btn{background:#2e8b57;color:#fff;padding:12px 18px;border-radius:8px;border:0;cursor:pointer;margin-top:12px}
+    .small{font-size:0.9rem;color:#555}
+    #upiBox{margin-top:12px;padding:12px;border-radius:6px;border:1px dashed #ddd;background:#fafafa}
+    #qrImg{display:block;margin-top:8px;width:220px;height:220px}
+    #successModal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center}
+    .modalCard{background:#fff;padding:20px;border-radius:10px;max-width:420px;text-align:center}
+    .actions{display:flex;gap:8px;align-items:center}
+    .muted{color:#777;font-size:0.9rem}
+    .inline{display:inline-block}
+    .note{font-size:0.9rem;color:#333;margin-top:8px}
+    .danger{background:#ff6b6b}
+  </style>
+</head>
+<body>
+
+<div class="form-card">
+  <h2>Course Registration</h2>
+
+  <!-- Netlify-style form (file upload supported) -->
+  <form id="regForm" name="registration" method="POST" action="/thank-you.html" enctype="multipart/form-data" data-netlify="true">
+    <input type="hidden" name="form-name" value="registration">
+
+    <label>Full name
+      <input name="fullname" id="fullname" required>
+    </label>
+
+    <label>Email
+      <input name="email" id="email" type="email" required>
+    </label>
+
+    <label>Phone
+      <input name="phone" id="phone" type="tel" />
+    </label>
+
+    <label>Select course
+      <select name="course" id="course" required>
+        <option value="" disabled selected>Select your course</option>
+        <option value="python">Python Full Stack</option>
+        <option value="web">Java Full Stack</option>
+        <option value="web">Web Development</option>
+        <option value="web">Artificial Intelligence</option>
+        <option value="web">Machine Learning</option>
+        <option value="web">IOT</option>
+        <option value="web">Embedded System</option>
+        <option value="web">VLSI</option>
+        <option value="web">PowerBI & Excel</option>
+      </select>
+    </label>
+
+    <!-- UPI QR only section -->
+    <div id="upiBox">
+      <div class="small">Scan the QR below with any UPI apps</div>
+
+      <div style="display:flex;gap:20px;align-items:center;margin-top:12px;flex-wrap:wrap">
+        <img id="qrImg" src="" alt="UPI QR" />
+        <div style="flex:1;min-width:220px">
+          <div style="margin-bottom:8px">
+            
+
+          
+
+          <div style="margin-bottom:10px">
+            <label>Select UPI app (will open app on mobile)</label>
+            <select id="upiAppSelect" style="padding:8px;border-radius:6px;margin-top:6px">
+              <option value="auto">Choose app (or scan QR)</option>
+              <option value="gpay">Google Pay</option>
+              <option value="phonepe">PhonePe</option>
+              <option value="paytm">Paytm</option>
+              <option value="other">Other UPI app</option>
+            </select>
+          </div>
+
+          <div class="actions">
+            <button type="button" id="openInApp" class="btn" style="background:#ff6f00">Open in App</button>
+            <button type="button" id="regenQr" class="btn" style="background:#555">Regenerate QR</button>
+            
+          </div>
+
+          <div class="muted note">If you're on desktop: scan the QR using your phone's UPI app. On mobile: choose an app and tap <strong>Open in App</strong>.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upload payment screenshot -->
+    <label>Upload payment screenshot (required to confirm payment)
+      <input id="screenshot" name="payment_screenshot" type="file" accept="image/*" required>
+    </label>
+
+    <button class="btn" id="submitBtn" type="submit">Enroll & Pay</button>
+    <div class="small" style="margin-top:12px">Demo mode: scan QR / open UPI app and complete payment. Upload the screenshot below and then click Enroll & Pay to submit the registration.</div>
+  </form>
+</div>
+
+<div id="successModal">
+  <div class="modalCard">
+    <h3>Payment confirmed (simulated)</h3>
+    <p id="successText">Thanks — your registration will be recorded. (In production verify the transaction server-side.)</p>
+    <div style="margin-top:12px">
+      <button id="closeSuccess" class="btn" style="background:#2e8b57">Continue</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // --- Configuration ---
+  const MERCHANT_VPA = 'sanju738274089@ybl';
+  const AMOUNT_INR = '2999'; // fixed amount required by user
+
+  // --- Elements ---
+  const qrImg = document.getElementById('qrImg');
+  const regenQr = document.getElementById('regenQr');
+  const copyUpi = document.getElementById('copyUpi');
+  const upiText = document.getElementById('upiText');
+  const copyMsg = document.getElementById('copyMsg');
+  const upiAppSelect = document.getElementById('upiAppSelect');
+  const openInApp = document.getElementById('openInApp');
+  const form = document.getElementById('regForm');
+  const successModal = document.getElementById('successModal');
+  const closeSuccess = document.getElementById('closeSuccess');
+  const amountText = document.getElementById('amountText');
+
+  // --- Helpers: build deep link and QR image ---
+  function buildUpiUri(vpa, name = 'Course Registration', amount = '') {
+    let uri = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(name)}&cu=INR`;
+    if (amount) uri += `&am=${encodeURIComponent(amount)}`;
+    return uri;
+  }
+
+  function buildAppSpecificUri(app, vpa, name, amount) {
+    const encodedVpa = encodeURIComponent(vpa);
+    const encodedName = encodeURIComponent(name);
+    const encodedAmount = encodeURIComponent(amount);
+    // app-specific URI schemes that commonly work on mobile
+    if (app === 'gpay') return `gpay://upi/pay?pa=${encodedVpa}&pn=${encodedName}&am=${encodedAmount}&cu=INR`;
+    if (app === 'phonepe') return `phonepe://upi/pay?pa=${encodedVpa}&pn=${encodedName}&am=${encodedAmount}&cu=INR`;
+    if (app === 'paytm') return `paytmmp://pay?pa=${encodedVpa}&pn=${encodedName}&am=${encodedAmount}&cu=INR`;
+    // fallback generic UPI
+    return buildUpiUri(vpa, name, amount);
+  }
+
+  function qrImageForUpi(vpa, name, amount) {
+    const upiUri = buildUpiUri(vpa, name, amount);
+    return `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiUri)}`;
+  }
+
+  // --- Init UI ---
+  function init() {
+    upiText.textContent = MERCHANT_VPA;
+    amountText.textContent = `₹${AMOUNT_INR}`;
+    qrImg.src = qrImageForUpi(MERCHANT_VPA, 'Course Registration', AMOUNT_INR);
+  }
+
+  // regenerate QR
+  regenQr.addEventListener('click', () => {
+    qrImg.src = qrImageForUpi(MERCHANT_VPA, 'Course Registration', AMOUNT_INR) + '&_=' + Date.now();
+  });
+
+  // copy UPI id to clipboard
+  copyUpi.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(MERCHANT_VPA);
+      copyMsg.style.display = 'inline-block';
+      setTimeout(() => copyMsg.style.display = 'none', 1500);
+    } catch (err) {
+      alert('Could not copy — please copy manually: ' + MERCHANT_VPA);
+    }
+  });
+
+  // Attempt to open selected app (also triggered when the select changes)
+  async function openSelectedApp() {
+    const app = upiAppSelect.value;
+    if (!app || app === 'auto') {
+      // If user hasn't selected an app show a friendly message
+      alert('Choose a UPI app from the dropdown or scan the QR.');
+      return;
+    }
+    const link = buildAppSpecificUri(app, MERCHANT_VPA, 'Course Registration', AMOUNT_INR);
+
+    // Attempt to open app URI. On mobile the app may open; on failure show fallback message.
+    const timeoutMs = 1200;
+    let didOpen = false;
+
+    // Record current time and try to open the link
+    const start = Date.now();
+    // Create an invisible iframe method fallback for some browsers (safer than location on some)
+    const iframe = document.createElement('iframe');
+    iframe.style.display = 'none';
+    document.body.appendChild(iframe);
+
+    try {
+      iframe.src = link;
+    } catch (e) {
+      // as a fallback, try location.href
+      window.location.href = link;
+    }
+
+    // wait and check if page becomes hidden (user left to app)
+    const check = setTimeout(() => {
+      const elapsed = Date.now() - start;
+      // If elapsed > timeoutMs, assume the app didn't open
+      if (!didOpen) {
+        // Show in-page fallback instructions instead of alert for better UX
+        showAppFallback();
+      }
+      // cleanup
+      try { document.body.removeChild(iframe); } catch(e){}
+    }, timeoutMs);
+
+    // Listen to visibility change — if user left (app opened) page becomes hidden
+    function onVisibilityChange() {
+      if (document.hidden) {
+        didOpen = true;
+        clearTimeout(check);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  function showAppFallback() {
+    // Provide a non-intrusive fallback: point user to scan the QR
+    alert('Could not open the UPI app. Please scan the QR code with your UPI app or use another device.');
+  }
+
+  // Trigger open on select change and also when button pressed
+  upiAppSelect.addEventListener('change', () => {
+    if (upiAppSelect.value !== 'auto') {
+      // attempt to open automatically when user explicitly chooses an app
+      openSelectedApp();
+    }
+  });
+  openInApp.addEventListener('click', openSelectedApp);
+
+  // Form submit - basic validation & simulated confirmed flow
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('fullname').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const screenshot = document.getElementById('screenshot').files[0];
+    if (!name || !email) {
+      alert('Please enter name and email');
+      return;
+    }
+    if (!screenshot) {
+      alert('Please upload the payment screenshot before submitting.');
+      return;
+    }
+
+    // Modal to confirm (this is simulated — in production you should verify the txn server-side)
+    successModal.style.display = 'flex';
+    document.getElementById('successText').textContent = 'Please confirm that you completed the UPI payment of ₹' + AMOUNT_INR + '.';
+
+    // user will click continue which will submit the form
+  });
+
+  closeSuccess.addEventListener('click', () => {
+    successModal.style.display = 'none';
+    // finally submit to Netlify / server
+    form.submit();
+  });
+
+  // Start
+  init();
+</script>
+
+</body>
+</html>
